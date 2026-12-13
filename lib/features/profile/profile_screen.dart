@@ -213,6 +213,16 @@ class ProfileScreen extends StatelessWidget {
             icon: const Icon(Icons.logout),
             label: Text('${l10n.signOut} / Switch Role'),
           ),
+          if (!repo.isLiveBackend) ...[
+            const SizedBox(height: 10),
+            TextButton.icon(
+              onPressed: () async {
+                await repo.resetLocalSandbox();
+              },
+              icon: const Icon(Icons.restart_alt),
+              label: const Text('Reset Demo Data to Defaults'),
+            ),
+          ],
         ],
       ),
     );

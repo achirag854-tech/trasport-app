@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chiragtimepass/core/utils/formatters.dart';
 import 'package:chiragtimepass/shared/models/marketplace_models.dart';
 import 'package:chiragtimepass/shared/repositories/demo_marketplace_repository.dart';
@@ -227,6 +228,45 @@ void main() {
       await repo.signInDemoAccount('drv-1');
       // Driver cannot see private details of unbooked req-3
       expect(repo.getRequestAuthorized('req-3'), isNull);
+    });
+
+    test('Standalone APK local persistence restores created requests across restarts', () async {
+      SharedPreferences.setMockInitialValues({});
+      final r1 = DemoMarketplaceRepository(enableLocalPersistence: true);
+      await r1.signInDemoAccount('cust-1');
+      final created = await r1.createTransportRequest(
+        CreateRequestInput(
+          pickupCity: 'Bhavnagar',
+          deliveryCity: 'Surat',
+          pickupAddressPrivate: 'GIDC Plot 9',
+          deliveryAddressPrivate: 'Ring Road 2',
+          senderNamePrivate: 'Chirag',
+          senderPhonePrivate: '9825011223',
+          receiverNamePrivate: 'Bharat',
+          receiverPhonePrivate: '9825044556',
+          pickupAt: DateTime.now().add(const Duration(days: 1)),
+          deliveryDeadline: DateTime.now().add(const Duration(days: 2)),
+          offeredPricePaise: 920000,
+          goods: const GoodsDetails(
+            goodsType: 'Machinery',
+            description: 'Lathe spares',
+            weightValue: 3,
+            weightUnit: 'tonnes',
+            quantity: 12,
+            dimensionsText: 'Crates',
+            vehicleTypeRequired: 'Open Truck',
+            loadingUnloadingNeeded: true,
+            handlingInstructions: 'Strap tight',
+            photoLabels: [],
+          ),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      final r2 = DemoMarketplaceRepository(enableLocalPersistence: true);
+      await r2.restoreFromLocalStorage();
+      expect(r2.currentUser?.userId, 'cust-1');
+      expect(r2.getRequestAuthorized(created.id)?.pickupCity, 'Bhavnagar');
     });
   });
 }

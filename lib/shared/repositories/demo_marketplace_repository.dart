@@ -1,6 +1,7 @@
 import 'package:chiragtimepass/core/config/app_config.dart';
 import 'package:chiragtimepass/core/utils/formatters.dart';
 import 'package:chiragtimepass/shared/models/marketplace_models.dart';
+import 'package:chiragtimepass/shared/repositories/demo_persistence.dart';
 import 'package:chiragtimepass/shared/repositories/marketplace_repository.dart';
 
 /// In-memory transactional repository that enforces every server-side rule
@@ -8,11 +9,16 @@ import 'package:chiragtimepass/shared/repositories/marketplace_repository.dart';
 /// lock, idempotency, stale-offer rejection, sanitized load cards, integer paise
 /// commissions, and audit logs).
 class DemoMarketplaceRepository extends MarketplaceRepository {
-  DemoMarketplaceRepository({bool seedInitialData = true}) {
+  DemoMarketplaceRepository({
+    bool seedInitialData = true,
+    this.enableLocalPersistence = false,
+  }) {
     if (seedInitialData) {
       _seed();
     }
   }
+
+  final bool enableLocalPersistence;
 
   UserProfile? _currentUser;
   String _localeCode = 'en';
@@ -48,6 +54,117 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
   @override
   bool get isLiveBackend => false;
 
+  void _emitAndPersist() {
+    notifyListeners();
+    if (enableLocalPersistence) {
+      DemoStateSnapshot.save(
+        DemoStateSnapshot(
+          currentUserId: _currentUser?.userId,
+          localeCode: _localeCode,
+          idCounter: _idCounter,
+          profiles: Map.unmodifiable(_profiles),
+          drivers: Map.unmodifiable(_drivers),
+          vehicles: Map.unmodifiable(_vehicles),
+          requests: Map.unmodifiable(_requests),
+          negotiations: Map.unmodifiable(_negotiations),
+          bookings: Map.unmodifiable(_bookings),
+          trips: Map.unmodifiable(_trips),
+          messages: Map.unmodifiable(_messages),
+          notifications: List.unmodifiable(_notifications),
+          payments: Map.unmodifiable(_payments),
+          documents: Map.unmodifiable(_documents),
+          reviews: Map.unmodifiable(_reviews),
+          complaints: Map.unmodifiable(_complaints),
+          auditLogs: List.unmodifiable(_auditLogs),
+          idempotencyToBookingId: Map.unmodifiable(_idempotencyToBookingId),
+        ),
+      );
+    }
+  }
+
+  Future<void> restoreFromLocalStorage() async {
+    if (!enableLocalPersistence) return;
+    final snap = await DemoStateSnapshot.load();
+    if (snap == null) return;
+    _localeCode = snap.localeCode;
+    _idCounter = snap.idCounter;
+    _profiles
+      ..clear()
+      ..addAll(snap.profiles);
+    _drivers
+      ..clear()
+      ..addAll(snap.drivers);
+    _vehicles
+      ..clear()
+      ..addAll(snap.vehicles);
+    _requests
+      ..clear()
+      ..addAll(snap.requests);
+    _negotiations
+      ..clear()
+      ..addAll(snap.negotiations);
+    _bookings
+      ..clear()
+      ..addAll(snap.bookings);
+    _trips
+      ..clear()
+      ..addAll(snap.trips);
+    _messages
+      ..clear()
+      ..addAll(snap.messages);
+    _notifications
+      ..clear()
+      ..addAll(snap.notifications);
+    _payments
+      ..clear()
+      ..addAll(snap.payments);
+    _documents
+      ..clear()
+      ..addAll(snap.documents);
+    _reviews
+      ..clear()
+      ..addAll(snap.reviews);
+    _complaints
+      ..clear()
+      ..addAll(snap.complaints);
+    _auditLogs
+      ..clear()
+      ..addAll(snap.auditLogs);
+    _idempotencyToBookingId
+      ..clear()
+      ..addAll(snap.idempotencyToBookingId);
+    _currentUser =
+        snap.currentUserId != null ? _profiles[snap.currentUserId] : null;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> resetLocalSandbox() async {
+    _currentUser = null;
+    _localeCode = 'en';
+    _idCounter = 100;
+    _profiles.clear();
+    _drivers.clear();
+    _vehicles.clear();
+    _requests.clear();
+    _negotiations.clear();
+    _bookings.clear();
+    _trips.clear();
+    _messages.clear();
+    _notifications.clear();
+    _payments.clear();
+    _documents.clear();
+    _reviews.clear();
+    _complaints.clear();
+    _auditLogs.clear();
+    _idempotencyToBookingId.clear();
+    _seed();
+    if (enableLocalPersistence) {
+      await DemoStateSnapshot.clear();
+    }
+    notifyListeners();
+  }
+
   @override
   void setLocaleCode(String code) {
     if (!{'en', 'hi', 'gu'}.contains(code)) return;
@@ -57,7 +174,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
       _profiles[updated.userId] = updated;
       _currentUser = updated;
     }
-    notifyListeners();
+    _emitAndPersist();
   }
 
   void _requireActiveUser() {
@@ -134,7 +251,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
     }
     _currentUser = profile;
     _localeCode = profile.preferredLanguage;
-    notifyListeners();
+    _emitAndPersist();
     return profile;
   }
 
@@ -153,7 +270,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
         }
         _currentUser = profile;
         _localeCode = profile.preferredLanguage;
-        notifyListeners();
+        _emitAndPersist();
         return profile;
       }
     }
@@ -236,14 +353,14 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
 
     _currentUser = profile;
     _recordAudit('REGISTER_${role.name.toUpperCase()}', '${profile.fullName} registered');
-    notifyListeners();
+    _emitAndPersist();
     return profile;
   }
 
   @override
   Future<void> signOut() async {
     _currentUser = null;
-    notifyListeners();
+    _emitAndPersist();
   }
 
   @override
@@ -263,7 +380,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
     _profiles[uid] = _profiles[uid]!.copyWith(status: AccountStatus.deleted);
     _recordAudit('ACCOUNT_DELETION', 'User $uid requested account deletion');
     _currentUser = null;
-    notifyListeners();
+    _emitAndPersist();
   }
 
   @override
@@ -471,7 +588,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
         _notifications[i] = _notifications[i].copyWith(isRead: true);
       }
     }
-    notifyListeners();
+    _emitAndPersist();
   }
 
   @override
@@ -540,7 +657,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
     );
     _requests[req.id] = req;
     _recordAudit('CREATE_REQUEST', '${req.routeLabel} published');
-    notifyListeners();
+    _emitAndPersist();
     return req;
   }
 
@@ -636,7 +753,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
         'New driver offer',
         '${_profiles[driverId]?.fullName ?? 'Driver'} offered ${CurrencyFormatter.formatPaise(amountPaise)} for ${req.routeLabel}',
       );
-      notifyListeners();
+      _emitAndPersist();
       return thread;
     }
 
@@ -700,7 +817,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
       'Price updated',
       'New offer of ${CurrencyFormatter.formatPaise(amountPaise)} on ${req.routeLabel}',
     );
-    notifyListeners();
+    _emitAndPersist();
     return updatedThread;
   }
 
@@ -767,7 +884,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
       'Offer accepted',
       'Agreed amount ${CurrencyFormatter.formatPaise(neg.currentAmountPaise)} on ${req.routeLabel}',
     );
-    notifyListeners();
+    _emitAndPersist();
     return updated;
   }
 
@@ -805,7 +922,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
       updatedAt: DateTime.now(),
     );
     _negotiations[neg.id] = updated;
-    notifyListeners();
+    _emitAndPersist();
     return updated;
   }
 
@@ -917,7 +1034,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
       'CONFIRM_BOOKING',
       'Booking $bookingId confirmed for ${req.routeLabel} at ${CurrencyFormatter.formatPaise(neg.currentAmountPaise)}',
     );
-    notifyListeners();
+    _emitAndPersist();
     return booking;
   }
 
@@ -984,7 +1101,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
     }
 
     _recordAudit('CANCEL_REQUEST', 'Request $requestId cancelled: $reason');
-    notifyListeners();
+    _emitAndPersist();
   }
 
   @override
@@ -1079,7 +1196,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
       'TRIP_${nextStatus.code}',
       'Trip ${updated.id} moved to ${nextStatus.code}',
     );
-    notifyListeners();
+    _emitAndPersist();
     return updated;
   }
 
@@ -1101,7 +1218,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
           );
         }
         _trips[entry.key] = entry.value.copyWith(gpsSharingEnabled: enabled);
-        notifyListeners();
+        _emitAndPersist();
         return;
       }
     }
@@ -1139,7 +1256,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
           gpsSharingEnabled: true,
           trackingPoints: pts,
         );
-        notifyListeners();
+        _emitAndPersist();
         return;
       }
     }
@@ -1151,7 +1268,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
     final d = _drivers[_currentUser!.userId];
     if (d == null) return;
     _drivers[d.userId] = d.copyWith(isOnline: isOnline);
-    notifyListeners();
+    _emitAndPersist();
   }
 
   @override
@@ -1207,7 +1324,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
     addDoc(DocumentType.permit, permitDocName);
 
     _recordAudit('DRIVER_SUBMIT_DOCS', '${profile.fullName} submitted verification documents');
-    notifyListeners();
+    _emitAndPersist();
   }
 
   @override
@@ -1268,7 +1385,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
       'Customer paid ${CurrencyFormatter.formatPaise(booking.agreedAmountPaise)}. Your net payout: ${CurrencyFormatter.formatPaise(netDriver)}.',
     );
     _recordAudit('PAYMENT_PAID', 'Payment $transactionReference for booking $bookingId');
-    notifyListeners();
+    _emitAndPersist();
     return record;
   }
 
@@ -1296,7 +1413,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
       createdAt: DateTime.now(),
     );
     _reviews[bookingId] = review;
-    notifyListeners();
+    _emitAndPersist();
     return review;
   }
 
@@ -1320,7 +1437,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
       createdAt: DateTime.now(),
     );
     _messages.putIfAbsent(threadKey, () => []).add(msg);
-    notifyListeners();
+    _emitAndPersist();
     return msg;
   }
 
@@ -1346,7 +1463,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
     );
     _complaints[c.id] = c;
     _recordAudit('FILE_COMPLAINT', 'Complaint ${c.id} opened by ${_currentUser!.fullName}');
-    notifyListeners();
+    _emitAndPersist();
     return c;
   }
 
@@ -1449,7 +1566,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
       approve ? 'APPROVE_DRIVER' : 'REJECT_DRIVER',
       'Driver $driverId ${approve ? 'approved' : 'rejected'}',
     );
-    notifyListeners();
+    _emitAndPersist();
   }
 
   @override
@@ -1466,7 +1583,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
       rejectionReason: approve ? null : reason,
     );
     _recordAudit('REVIEW_DOCUMENT', 'Document $documentId ${approve ? 'approved' : 'rejected'}');
-    notifyListeners();
+    _emitAndPersist();
   }
 
   @override
@@ -1493,7 +1610,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
       suspend ? 'SUSPEND_USER' : 'REACTIVATE_USER',
       'User $userId (${user.fullName}): $reason',
     );
-    notifyListeners();
+    _emitAndPersist();
   }
 
   @override
@@ -1510,7 +1627,7 @@ class DemoMarketplaceRepository extends MarketplaceRepository {
       resolutionNotes: resolutionNotes.trim(),
     );
     _recordAudit('RESOLVE_COMPLAINT', 'Complaint $complaintId -> ${status.name}');
-    notifyListeners();
+    _emitAndPersist();
   }
 
   void _seed() {

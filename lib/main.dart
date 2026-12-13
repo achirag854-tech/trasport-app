@@ -17,7 +17,9 @@ Future<void> main() async {
     );
     repository = SupabaseMarketplaceRepository(Supabase.instance.client);
   } else {
-    repository = DemoMarketplaceRepository();
+    final demoRepo = DemoMarketplaceRepository(enableLocalPersistence: true);
+    await demoRepo.restoreFromLocalStorage();
+    repository = demoRepo;
   }
 
   runApp(TransportMarketplaceApp(repository: repository));

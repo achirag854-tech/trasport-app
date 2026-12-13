@@ -37,6 +37,7 @@ abstract class MarketplaceRepository extends ChangeNotifier {
   });
   Future<void> signOut();
   Future<void> requestAccountDeletion();
+  Future<void> resetLocalSandbox();
 
   // Queries scoped by role & authorization
   UserProfile? getProfile(String userId);
